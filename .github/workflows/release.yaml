@@ -19,6 +19,9 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+          # go.mod names only "1.27"; without this, setup-go uses whatever 1.27.x
+          # the runner has cached, and a release could ship an older patch.
+          check-latest: true
       # A tag can be pushed on a commit CI never ran on; do not publish it untested.
       - run: go test ./...
       - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
