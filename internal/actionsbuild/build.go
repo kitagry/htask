@@ -19,11 +19,12 @@ import (
 	"time"
 
 	"github.com/kitagry/htask/actionsmd"
+	"github.com/kitagry/htask/ghref"
 	"github.com/kitagry/htask/internal/herdr"
 	"github.com/kitagry/htask/taskmd"
 )
 
-const replyHint = "返事は「<タスク>#<番号> B」のように <タスク>#<番号> で。master 自身の項目は M<番号>。"
+const replyHint = "返事は「<タスク>#<番号> <答え>」の形で。master 自身の項目は M<番号>。"
 
 // sectionMarks are the sections of the built file, in order. Done items are
 // dropped.
@@ -55,19 +56,23 @@ func (b Builder) Build() error {
 		repos[task] = r
 	}
 	repoMap := buildRepoMap(repos)
+	isTask := func(name string) bool { return slices.Contains(tasks, name) }
+	resolver := func(defaultRepo string) ghref.Resolver {
+		return ghref.Resolver{DefaultRepo: defaultRepo, Repos: repoMap, IsTask: isTask}
+	}
 
 	var items []item
 	master, err := readActions(filepath.Join(b.TasksRoot, ".master-actions.md"))
 	if err != nil {
 		return err
 	}
-	items = append(items, openItems(master, "", "", repoMap)...)
+	items = append(items, openItems(master, "", resolver(""))...)
 	for _, task := range tasks {
 		f, err := readActions(filepath.Join(b.TasksRoot, task, "ACTIONS.md"))
 		if err != nil {
 			return err
 		}
-		items = append(items, openItems(f, task, repos[task].defaultRepo(), repoMap)...)
+		items = append(items, openItems(f, task, resolver(repos[task].defaultRepo()))...)
 	}
 
 	var out strings.Builder
@@ -135,7 +140,7 @@ type item struct {
 
 // openItems returns the lines of each item that is not done, with the item
 // IDs prefixed by "<task>#" and the references linked.
-func openItems(f actionsmd.File, task, defaultRepo string, repoMap map[string]string) []item {
+func openItems(f actionsmd.File, task string, r ghref.Resolver) []item {
 	var items []item
 	for _, sec := range f.Sections {
 		for _, it := range sec.Items {
@@ -144,7 +149,7 @@ func openItems(f actionsmd.File, task, defaultRepo string, repoMap map[string]st
 			}
 			// References are linked before the task is added, so that
 			// "<task>#3" can never be taken for "repo#3" of a same-named repo.
-			lines := linkRefs(append([]string{it.Head}, it.Body...), defaultRepo, repoMap)
+			lines := linkRefs(append([]string{it.Head}, it.Body...), r)
 			lines[0] = "- " + withTask(lines[0][2:], it, task)
 			items = append(items, item{lines: lines})
 		}
@@ -249,22 +254,15 @@ func originRepo(dir string) string {
 }
 
 // buildRepoMap maps a repo's name to "owner/repo" over every task, so that
-// "gadget#642" can be linked in any task. When two owners share a name, the
-// last in sorted order wins.
+// "gadget#642" can be linked in any task. A name two owners share is left
+// out (see ghref.NewRepos).
 func buildRepoMap(repos map[string]taskRepos) map[string]string {
 	var all []string
 	for _, r := range repos {
 		all = append(all, r.open...)
 		all = append(all, r.done...)
 	}
-	slices.Sort(all)
-	m := map[string]string{}
-	for _, full := range slices.Compact(all) {
-		if _, name, ok := strings.Cut(full, "/"); ok {
-			m[name] = full
-		}
-	}
-	return m
+	return ghref.NewRepos(all)
 }
 
 func dropFirstLine(s string) string {

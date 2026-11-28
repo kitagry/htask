@@ -27,6 +27,11 @@ var marks = []string{MarkUrgent, MarkWeek, MarkLater, MarkWaiting, MarkDone}
 type File struct {
 	// Title is the "# " heading above the first section.
 	Title string
+	// Preface is the text above the first section other than Title: each
+	// line trimmed, a blank line between them kept as a paragraph break
+	// ("\n\n"). List items there are part of it, though they are also in
+	// Sections[0].
+	Preface string
 	// Sections[0] holds the items above the first "## " heading, so it has
 	// an empty Heading and is there even when it has no items.
 	Sections []Section
@@ -35,7 +40,9 @@ type File struct {
 type Section struct {
 	// Heading is the text after "## ".
 	Heading string
-	Items   []Item
+	// Note is the section's text before its first item, joined as Preface.
+	Note  string
+	Items []Item
 }
 
 type Item struct {
@@ -43,9 +50,13 @@ type Item struct {
 	Line int
 	// Head is the item's first line as written.
 	Head string
-	// Body is the indented lines right under Head, as written. A blank line
-	// ends the item.
+	// Body is the indented lines right under Head, as written. An empty line
+	// ends the item; a line of only spaces or tabs, as in a code block, does
+	// not.
 	Body []string
+	// Text is every line after Head up to the next item or "## " heading,
+	// blank lines and unindented lines too, joined as Preface.
+	Text string
 	// Mark is the status mark at the start of the bold part, "" if none.
 	Mark string
 	// Task is "<task>" of an aggregated item's "<task>#<ID>", "" otherwise.
@@ -61,30 +72,76 @@ var (
 	itemID = regexp.MustCompile(`^(?:([a-z0-9][a-z0-9._-]*)#)?((?:[A-Z]+-?)?[0-9]+[a-z]?)(?:\s|\*\*|$)`)
 )
 
-// Parse reads ACTIONS.md. Lines outside items, other than headings, are
-// ignored.
+// Parse reads ACTIONS.md.
 func Parse(src string) File {
 	f := File{Sections: []Section{{}}}
-	var item *Item
+	// item takes Body lines, and textItem Text lines.
+	var item, textItem *Item
+	// blank is whether a blank line came since the last text, so a text's
+	// paragraphs stay apart instead of running into one.
+	blank := false
 	for i, line := range strings.Split(src, "\n") {
 		sec := &f.Sections[len(f.Sections)-1]
+		trimmed := strings.TrimSpace(line)
+		indented := strings.HasPrefix(line, " ") || strings.HasPrefix(line, "\t")
+		para := blank
+		blank = false
 		switch {
 		case strings.HasPrefix(line, "## "):
 			f.Sections = append(f.Sections, Section{Heading: strings.TrimSpace(line[3:])})
-			item = nil
+			item, textItem = nil, nil
+			continue
 		case strings.HasPrefix(line, "# ") && len(f.Sections) == 1 && f.Title == "":
 			f.Title = strings.TrimSpace(line[2:])
-			item = nil
+			item, textItem = nil, nil
+			continue
+		case trimmed == "":
+			blank = true
+			// Cutting Body at a line of only spaces inside a code block would
+			// leave the fence open where the item is copied.
+			if item != nil && indented {
+				item.Body = append(item.Body, line)
+			} else {
+				item = nil
+			}
+			continue
+		}
+
+		inPreface := len(f.Sections) == 1
+		if inPreface {
+			f.Preface = joinLine(f.Preface, trimmed, para)
+		}
+		switch {
 		case listItem.MatchString(line):
 			sec.Items = append(sec.Items, parseHead(line, i+1))
 			item = &sec.Items[len(sec.Items)-1]
-		case item != nil && (strings.HasPrefix(line, " ") || strings.HasPrefix(line, "\t")):
+			textItem = item
+			continue
+		case item != nil && indented:
 			item.Body = append(item.Body, line)
 		default:
 			item = nil
 		}
+		switch {
+		case textItem != nil:
+			textItem.Text = joinLine(textItem.Text, trimmed, para)
+		case !inPreface:
+			sec.Note = joinLine(sec.Note, trimmed, para)
+		}
 	}
 	return f
+}
+
+// joinLine adds line to text, as a new paragraph when para is set.
+func joinLine(text, line string, para bool) string {
+	switch {
+	case text == "":
+		return line
+	case para:
+		return text + "\n\n" + line
+	default:
+		return text + "\n" + line
+	}
 }
 
 func parseHead(line string, lineNo int) Item {
