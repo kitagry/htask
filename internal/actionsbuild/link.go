@@ -18,6 +18,11 @@ func linkRefs(lines []string, r ghref.Resolver) []string {
 		// The whole reference is replaced, "PR " too: the link's text names
 		// the repo instead.
 		b.WriteString(src[pos:l.RefStart])
+		// "closes#5" keeps its keyword; the link's text starts with the repo
+		// name, which would otherwise run into it ("closeswidget#5").
+		if l.RefStart > 0 && isWordByte(src[l.RefStart-1]) {
+			b.WriteByte(' ')
+		}
 		b.WriteString(mdLink(l))
 		pos = l.End
 	}
@@ -28,4 +33,8 @@ func linkRefs(lines []string, r ghref.Resolver) []string {
 func mdLink(l ghref.Link) string {
 	name := l.Repo[strings.LastIndex(l.Repo, "/")+1:]
 	return "[" + name + "#" + strconv.Itoa(l.Number) + "](" + l.URL() + ")"
+}
+
+func isWordByte(c byte) bool {
+	return c == '_' || '0' <= c && c <= '9' || 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z'
 }

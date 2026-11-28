@@ -24,10 +24,12 @@ type Link struct {
 	// Repo is "owner/repo".
 	Repo string
 	// Start and End are byte offsets of the part to make a link of: the
-	// whole "repo#N" / "owner/repo#N", but only "#N" of "PR #N".
+	// whole "repo#N" / "owner/repo#N", but only "#N" of "PR #N" or of a
+	// keyword glued to it ("closes#N").
 	Start, End int
 	// RefStart is where the reference starts including its prefix word
-	// ("PR #N"), for callers that replace the whole reference.
+	// ("PR #N"), for callers that replace the whole reference. A closing
+	// keyword is not part of it, glued or not.
 	RefStart int
 }
 
@@ -37,11 +39,16 @@ func (l Link) URL() string {
 	return "https://github.com/" + l.Repo + "/issues/" + strconv.Itoa(l.Number)
 }
 
+// closingKeywords may be written right before "#N", glued or not.
+const closingKeywords = `closes|fixes|refs`
+
 var (
 	// keyword ends the text right before a "#N" it says is a PR or issue of
 	// the default repo. Neither it nor chain goes over a line break: herdr-board
 	// reads a line at a time.
-	keyword = regexp.MustCompile(`(?i)(?:^|[^A-Za-z0-9_./-])(?:PRs?|issues?|closes|fixes|refs|part of):?[\t\f\r ]{0,3}$`)
+	keyword = regexp.MustCompile(`(?i)(?:^|[^A-Za-z0-9_./-])(?:PRs?|issues?|` + closingKeywords + `|part of):?[\t\f\r ]{0,3}$`)
+	// gluedKeyword is a closing keyword written right before "#N".
+	gluedKeyword = regexp.MustCompile(`(?i)^(?:` + closingKeywords + `)$`)
 	// chain joins a "#N" to the link before it: "#1 / #2", "#1, #2".
 	chain = regexp.MustCompile(`^[\t\f\r ]*(?:/|,|、|and|と)[\t\f\r ]*$`)
 	// githubOwner is a GitHub user or organization name: no "." or "_", so
@@ -92,16 +99,20 @@ func (r Resolver) Resolve(src, seed string) []Link {
 		}
 		hash := start + strings.IndexByte(ref.Text, '#')
 		link := Link{Ref: ref, Start: start, End: end, RefStart: start}
-		switch ref.Kind {
-		case OwnerRepo:
+		// Find reads "closes#5" as "repo#N" of a repo named closes; for a
+		// link it is the keyword, as "PR#5" is, unless a task has that name.
+		isTask := ref.Kind == Repo && r.IsTask != nil && r.IsTask(ref.Repo)
+		glued := ref.Kind == Repo && !isTask && gluedKeyword.MatchString(ref.Repo)
+		switch {
+		case ref.Kind == OwnerRepo:
 			if githubOwner.MatchString(ref.Owner) {
 				link.Repo = ref.Owner + "/" + ref.Repo
 			}
-		case Repo:
-			if r.IsTask == nil || !r.IsTask(ref.Repo) {
+		case ref.Kind == Repo && !glued:
+			if !isTask {
 				link.Repo = r.Repos[ref.Repo]
 			}
-		case Prefixed, Bare:
+		case ref.Kind == Prefixed, ref.Kind == Bare, glued:
 			link.Start = hash
 			switch {
 			case r.DefaultRepo != "" && keyword.MatchString(src[line:hash]):
@@ -109,7 +120,9 @@ func (r Resolver) Resolve(src, seed string) []Link {
 			case prevRepo != "" && prevEnd >= 0 && chain.MatchString(src[prevEnd:hash]):
 				link.Repo = prevRepo
 			}
-			if ref.Kind == Bare {
+			// Only "PR #N" and "issue #N" are replaced whole; a closing
+			// keyword stays as written.
+			if ref.Kind != Prefixed {
 				link.RefStart = hash
 			}
 		}
