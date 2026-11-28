@@ -4,9 +4,17 @@ linters:
   enable:
     - errorlint
     - gocritic
+    - gomoddirectives
     - misspell
     - usetesting
   settings:
+    # htask is imported as a library too: a patch version in the go line makes
+    # every importer need that patch, which breaks builds pinned to an older one
+    # with GOTOOLCHAIN=local. Importers ignore a toolchain line, but forbidding
+    # it keeps the go line the only place the Go version is set.
+    gomoddirectives:
+      go-version-pattern: '^\d+\.\d+$'
+      toolchain-forbidden: true
     errcheck:
       # Commands write to stdout/stderr; a failed write there has nowhere to be reported.
       exclude-functions:
