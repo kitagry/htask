@@ -51,7 +51,15 @@ func TestEntryGitHubRepo(t *testing.T) {
 	}{
 		{"/home/me/go/src/github.com/example/widget", "example/widget"},
 		{"~/go/src/github.com/example/widget.nvim", "example/widget.nvim"},
-		{"/home/me/go/src/github.com/example/widget/sub/dir", "example/widget"},
+		// A directory under a repo is not the repo: a worktree's place may be
+		// named after one.
+		{"/home/me/go/src/github.com/example/widget/sub/dir", ""},
+		{"/home/me/go/src/github.com/goccy/wasmify-wt/feature/status-value-elements", ""},
+		{"/srv/ghq/github.com/example/widget/", "example/widget"},
+		{"github.com/example/widget", "example/widget"},
+		{"/home/me/notgithub.com/example/widget", ""},
+		{"~/go/src/github.com/example/widget,", "example/widget"},
+		{"~/go/src/github.com/example/widget（branch:", "example/widget"},
 		{"/home/me/tasks/notes", ""},
 		{"/home/me/go/src/gitlab.com/example/widget", ""},
 		{"", ""},

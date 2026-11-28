@@ -30,9 +30,11 @@ Commands take the form `htask <noun> <verb>`.
 
 Collects the open items of every `<root>/<task>/ACTIONS.md` and of `<root>/.master-actions.md` into `<root>/ACTIONS.md`, one `## <mark>` section per status (✅ items are dropped). Item IDs become `<task>#<ID>`, and references are linked where the repo is known:
 
-- `owner/repo#N` always; `repo#N` when `repo` is a repo of any task
-- `PR #N`, `issue #N` and `Fixes` / `Closes` / `Refs` / `Part of #N` when the task has one repo: the one of its open tabs (`## Repos` in `TASK.md` and git checkouts in the task directory), or of its finished tabs (`## Done`) when none is open
-- `#N` right after a link made here (`gadget#1 / #2`); any other bare `#N` is left alone
+- `owner/repo#N` always (the owner must be a valid GitHub name); `repo#N` when `repo` is a repo of the tasks and no two owners share the name. `<task>#N` is an item, never a repo
+- `PR #N`, `issue #N`, `Closes` / `Fixes` / `Refs` / `Part of #N` (any case, with an optional `:` and up to three spaces) when the task has one repo: the one of its open tabs (`## Repos` in `TASK.md` and git checkouts in the task directory), or of its finished tabs (`## Done`) when none is open
+- `#N` right after a GitHub link on the same line (`gadget#1 / #2`, `[gadget#1](...) , #2`); any other bare `#N` is left alone, and so is `#1.2` or `#1-x`
+
+The rules are those of `ghref.Resolver`, which herdr-board uses too.
 
 `ACTIONS.compact.md` keeps only the headings and each item's first line. With a board URL, each `<task>#<ID>` links to `<URL>/<task>/ACTIONS.md`. A file is rewritten only when more than its time changed. Then each herdr workspace gets the count of its open items (🔴🟠🟢) as the `$actions` sidebar token: the master workspace from `<root>/ACTIONS.md`, a task workspace from its own file.
 

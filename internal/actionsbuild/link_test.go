@@ -4,10 +4,12 @@ import (
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
+	"github.com/kitagry/htask/ghref"
 )
 
 func TestLinkRefs(t *testing.T) {
 	repoMap := map[string]string{"widget": "example/widget", "gadget": "other/gadget"}
+	isTask := func(name string) bool { return name == "t" || name == "widget-task" }
 	tests := []struct {
 		name        string
 		lines       []string
@@ -32,10 +34,26 @@ func TestLinkRefs(t *testing.T) {
 			want:  []string{"- **🟠 t#1 merge PR #757?**"},
 		},
 		{
-			name:        "lowercase pr is not a prefix",
-			lines:       []string{"  - pr #3"},
+			name:        "lowercase pr and PR: are prefixes too",
+			lines:       []string{"  - pr #3, PR: #4, fixes  #5"},
 			defaultRepo: "example/widget",
-			want:        []string{"  - pr #3"},
+			want:        []string{"  - [widget#3](https://github.com/example/widget/issues/3), PR: [widget#4](https://github.com/example/widget/issues/4), fixes  [widget#5](https://github.com/example/widget/issues/5)"},
+		},
+		{
+			name:        "a dotted or hyphenated number is not a reference",
+			lines:       []string{"  - PR #1.2 and gadget#3-x"},
+			defaultRepo: "example/widget",
+			want:        []string{"  - PR #1.2 and gadget#3-x"},
+		},
+		{
+			name:  "an owner GitHub would not allow",
+			lines: []string{"  - v1.2/thing#3"},
+			want:  []string{"  - v1.2/thing#3"},
+		},
+		{
+			name:  "a task named like a repo is an item",
+			lines: []string{"  - widget-task#3 and t#4"},
+			want:  []string{"  - widget-task#3 and t#4"},
 		},
 		{
 			name:        "Fixes #N keeps the word",
@@ -74,9 +92,9 @@ func TestLinkRefs(t *testing.T) {
 			want:  []string{"  - [gadget#1](https://github.com/other/gadget/issues/1) then #2"},
 		},
 		{
-			name:  "existing links do not start a chain",
+			name:  "an existing link starts a chain",
 			lines: []string{"  - [gadget#1](https://github.com/other/gadget/pull/1) / #2"},
-			want:  []string{"  - [gadget#1](https://github.com/other/gadget/pull/1) / #2"},
+			want:  []string{"  - [gadget#1](https://github.com/other/gadget/pull/1) / [gadget#2](https://github.com/other/gadget/issues/2)"},
 		},
 		{
 			name:        "the item ID is not a reference even when the task is named like a repo",
@@ -91,6 +109,33 @@ func TestLinkRefs(t *testing.T) {
 			want:        []string{"  - `PR #1` https://example.com/a#PR-2 [widget#3](https://github.com/example/widget/issues/3)"},
 		},
 		{
+			name: "lines, indents and code blocks come back as they were",
+			lines: []string{
+				"- **🟠 t#1 gadget#1**",
+				"\t- tab gadget#2",
+				"    - deep PR #3",
+				"  ```",
+				"  gadget#4",
+				"  ```",
+				"  - gadget#5 / ",
+				"    #6",
+				"",
+			},
+			defaultRepo: "example/widget",
+			want: []string{
+				"- **🟠 t#1 [gadget#1](https://github.com/other/gadget/issues/1)**",
+				"\t- tab [gadget#2](https://github.com/other/gadget/issues/2)",
+				"    - deep [widget#3](https://github.com/example/widget/issues/3)",
+				"  ```",
+				"  gadget#4",
+				"  ```",
+				// A chain does not go on to the next line, as on the board.
+				"  - [gadget#5](https://github.com/other/gadget/issues/5) / ",
+				"    #6",
+				"",
+			},
+		},
+		{
 			name:  "references on several lines",
 			lines: []string{"- **🟢 t#1 gadget#1**", "  - gadget#2"},
 			want: []string{
@@ -101,7 +146,7 @@ func TestLinkRefs(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := linkRefs(tt.lines, tt.defaultRepo, repoMap)
+			got := linkRefs(tt.lines, ghref.Resolver{DefaultRepo: tt.defaultRepo, Repos: repoMap, IsTask: isTask})
 			if diff := cmp.Diff(tt.want, got); diff != "" {
 				t.Errorf("linkRefs mismatch (-want +got):\n%s", diff)
 			}

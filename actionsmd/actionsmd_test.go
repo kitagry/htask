@@ -18,13 +18,17 @@ func TestParseTaskFile(t *testing.T) {
 		"- plain list item\n" +
 		"text\n" +
 		"- **🟢 CI-9\tタブ区切り**\n"
-	want := actionsmd.File{Sections: []actionsmd.Section{{Items: []actionsmd.Item{
-		{Line: 1, Head: "- **🟠 3 merge してよい?**", Body: []string{"  - 背景", "\t- tab で字下げ"}, Mark: "🟠", ID: "3"},
-		{Line: 4, Head: "- **✅ 16a 済み**", Mark: "✅", ID: "16a"},
-		{Line: 7, Head: "- **M1 マークなし**", ID: "M1"},
-		{Line: 8, Head: "- plain list item"},
-		{Line: 10, Head: "- **🟢 CI-9\tタブ区切り**", Mark: "🟢", ID: "CI-9"},
-	}}}}
+	want := actionsmd.File{
+		Preface: "- **🟠 3 merge してよい?**\n- 背景\n- tab で字下げ\n- **✅ 16a 済み**\n\n- 空行の後の字下げは項目に入らない\n" +
+			"- **M1 マークなし**\n- plain list item\ntext\n- **🟢 CI-9\tタブ区切り**",
+		Sections: []actionsmd.Section{{Items: []actionsmd.Item{
+			{Line: 1, Head: "- **🟠 3 merge してよい?**", Body: []string{"  - 背景", "\t- tab で字下げ"}, Text: "- 背景\n- tab で字下げ", Mark: "🟠", ID: "3"},
+			{Line: 4, Head: "- **✅ 16a 済み**", Text: "- 空行の後の字下げは項目に入らない", Mark: "✅", ID: "16a"},
+			{Line: 7, Head: "- **M1 マークなし**", ID: "M1"},
+			{Line: 8, Head: "- plain list item", Text: "text"},
+			{Line: 10, Head: "- **🟢 CI-9\tタブ区切り**", Mark: "🟢", ID: "CI-9"},
+		}}},
+	}
 	if diff := cmp.Diff(want, actionsmd.Parse(src)); diff != "" {
 		t.Errorf("Parse mismatch (-want +got):\n%s", diff)
 	}
@@ -43,11 +47,12 @@ func TestParseAggregated(t *testing.T) {
 		"- **🟢 M2 master item**\n" +
 		"- **🟢 x#GM-24/25 ID ではない**\n"
 	want := actionsmd.File{
-		Title: "要対応 — 2026-11-29 10:00",
+		Title:   "要対応 — 2026-11-29 10:00",
+		Preface: "返事は <タスク>#<番号> で。",
 		Sections: []actionsmd.Section{
 			{},
 			{Heading: "🔴", Items: []actionsmd.Item{
-				{Line: 6, Head: "- **🔴 bqls-issues#1 A・B のどれ?**", Body: []string{"  - 背景"}, Mark: "🔴", Task: "bqls-issues", ID: "1"},
+				{Line: 6, Head: "- **🔴 bqls-issues#1 A・B のどれ?**", Body: []string{"  - 背景"}, Text: "- 背景", Mark: "🔴", Task: "bqls-issues", ID: "1"},
 			}},
 			{Heading: "🟢", Items: []actionsmd.Item{
 				{Line: 10, Head: "- **🟢 M2 master item**", Mark: "🟢", ID: "M2"},
@@ -129,5 +134,73 @@ func TestStatus(t *testing.T) {
 		if got := it.Status(tt.heading); got != tt.want {
 			t.Errorf("Status(%q, %q) = %q, want %q", tt.head, tt.heading, got, tt.want)
 		}
+	}
+}
+
+func TestParseText(t *testing.T) {
+	src := "# 要対応\n" +
+		"\n" +
+		"返事は番号で。\n" +
+		"  二行目\n" +
+		"\n" +
+		"\n" +
+		"- 節の外の項目は文\n" +
+		"\n" +
+		"## 🔴 急ぎ\n" +
+		"節の説明\n" +
+		"\n" +
+		"二段落目\n" +
+		"- **🔴 1 質問** — 頭の続き\n" +
+		"  - 背景\n" +
+		"字下げの無い行\n" +
+		"\n" +
+		"  - 空行の後\n" +
+		"- **🔴 2 次**\n" +
+		"## 🟢\n" +
+		"- **🟢 3 最後**\n"
+	f := actionsmd.Parse(src)
+	if want := "返事は番号で。\n二行目\n\n- 節の外の項目は文"; f.Preface != want {
+		t.Errorf("Preface = %q, want %q", f.Preface, want)
+	}
+	if want := "節の説明\n\n二段落目"; f.Sections[1].Note != want {
+		t.Errorf("Note = %q, want %q", f.Sections[1].Note, want)
+	}
+	var texts, bodies [][]string
+	for _, sec := range f.Sections {
+		for _, it := range sec.Items {
+			texts = append(texts, []string{it.ID, it.Text})
+			bodies = append(bodies, append([]string{it.ID}, it.Body...))
+		}
+	}
+	wantTexts := [][]string{
+		{"", ""},
+		{"1", "- 背景\n字下げの無い行\n\n- 空行の後"},
+		{"2", ""},
+		{"3", ""},
+	}
+	if diff := cmp.Diff(wantTexts, texts); diff != "" {
+		t.Errorf("Text mismatch (-want +got):\n%s", diff)
+	}
+	// Body keeps its old meaning: the indented lines up to a blank line.
+	wantBodies := [][]string{{""}, {"1", "  - 背景"}, {"2"}, {"3"}}
+	if diff := cmp.Diff(wantBodies, bodies); diff != "" {
+		t.Errorf("Body mismatch (-want +got):\n%s", diff)
+	}
+}
+
+func TestParseSpaceOnlyLineStaysInBody(t *testing.T) {
+	// A code block in an item often has a line of only spaces; cutting Body
+	// there would leave the fence open in the built ACTIONS.md.
+	src := "- **🟢 1 a**\n  ```\n  x\n  \n  y\n  ```\n\n  after an empty line\n"
+	want := []string{"  ```", "  x", "  ", "  y", "  ```"}
+	if diff := cmp.Diff(want, actionsmd.Parse(src).Sections[0].Items[0].Body); diff != "" {
+		t.Errorf("Body mismatch (-want +got):\n%s", diff)
+	}
+}
+
+func TestParseTitleEndsItemText(t *testing.T) {
+	f := actionsmd.Parse("- **🟢 1 a**\n# Title\nfoo\n")
+	if f.Title != "Title" || f.Sections[0].Items[0].Text != "" {
+		t.Errorf("Title = %q, Text = %q; want the title to end the item's text", f.Title, f.Sections[0].Items[0].Text)
 	}
 }

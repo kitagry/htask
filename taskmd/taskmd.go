@@ -26,19 +26,22 @@ type Entry struct {
 var (
 	labeledItem = regexp.MustCompile("^`([^`]+)`:\\s*(.*)$")
 	pathWord    = regexp.MustCompile(`^[/~]\S*`)
-	// ghqPath is a checkout under ghq's root, which names the repo.
-	ghqPath = regexp.MustCompile(`/go/src/github\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)`)
+	// githubPath is a checkout in ghq's layout, wherever its root is, which
+	// names the repo. Punctuation right after the repo ("…/repo,") is not
+	// part of its name.
+	githubPath = regexp.MustCompile(`(?:^|/)github\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)(?:/?$|[^A-Za-z0-9_./-])`)
 )
 
 // GitHubRepo is "<owner>/<repo>" of the entry's path, read from the ghq layout
-// (".../go/src/github.com/<owner>/<repo>"); "" when the path is not one.
-// Repos named in the rest of the text are not the tab's, so they are not read.
+// (".../github.com/<owner>/<repo>"); "" when the path is not one. A directory
+// under a repo is not read as that repo: worktrees are often kept in a
+// directory named after one. Repos named in the rest of the text are not the
+// tab's, so they are not read either.
 func (e Entry) GitHubRepo() string {
-	all := ghqPath.FindAllStringSubmatch(e.Path, -1)
-	if all == nil {
-		return ""
+	if m := githubPath.FindStringSubmatch(e.Path); m != nil {
+		return m[1]
 	}
-	return all[len(all)-1][1]
+	return ""
 }
 
 func Parse(src string) TaskMD {
