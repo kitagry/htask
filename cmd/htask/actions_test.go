@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -95,4 +96,100 @@ func TestActionsLint(t *testing.T) {
 			}
 		})
 	}
+}
+
+// stubHerdr puts a herdr on PATH that answers "workspace list" with the
+// given JSON and logs every call.
+func stubHerdr(t *testing.T, listJSON string, exitCode int) (log string) {
+	t.Helper()
+	dir := t.TempDir()
+	log = filepath.Join(dir, "calls")
+	script := "#!/bin/sh\n" +
+		"echo \"$*\" >> '" + log + "'\n" +
+		"if [ \"$1 $2\" = \"workspace list\" ]; then echo '" + listJSON + "'; fi\n" +
+		"exit " + strconv.Itoa(exitCode) + "\n"
+	writeFile(t, dir, "herdr", script)
+	if err := os.Chmod(filepath.Join(dir, "herdr"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	return log
+}
+
+func TestActionsBuild(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "alpha"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(root, "alpha"), "ACTIONS.md", "- **🟠 1 question**\n")
+	t.Setenv("HERDR_TASKS_ROOT", root)
+	t.Setenv("HERDR_BOARD_URL", "http://env.example/docs")
+	t.Setenv("MASTER_WORKSPACE", "boss")
+	log := stubHerdr(t, `{"result":{"workspaces":[{"workspace_id":"w1","label":"boss"},{"workspace_id":"w2","label":"alpha"}]}}`, 0)
+
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"actions", "build", "--board-url", "http://flag.example/docs"}, &stdout, &stderr); code != 0 {
+		t.Fatalf("exit code = %d, stderr: %s", code, stderr.String())
+	}
+	compact, err := os.ReadFile(filepath.Join(root, "ACTIONS.compact.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(compact), "[alpha#1](http://flag.example/docs/alpha/ACTIONS.md)") {
+		t.Errorf("compact does not link to the --board-url:\n%s", compact)
+	}
+	calls, err := os.ReadFile(log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "workspace list\n" +
+		"workspace report-metadata w1 --source master-actions --token actions=要対応 🟠1\n" +
+		"workspace report-metadata w2 --source master-actions --token actions=要対応 🟠1\n"
+	if diff := cmp.Diff(want, string(calls)); diff != "" {
+		t.Errorf("herdr calls mismatch (-want +got):\n%s", diff)
+	}
+}
+
+func TestActionsBuildBoardURLFromEnv(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, root, ".master-actions.md", "- **🟢 M1 x**\n")
+	t.Setenv("HERDR_TASKS_ROOT", root)
+	t.Setenv("HERDR_BOARD_URL", "http://env.example/docs")
+	stubHerdr(t, `{"result":{"workspaces":[]}}`, 0)
+
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"actions", "build"}, &stdout, &stderr); code != 0 {
+		t.Fatalf("exit code = %d, stderr: %s", code, stderr.String())
+	}
+	compact, err := os.ReadFile(filepath.Join(root, "ACTIONS.compact.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(compact), "全体の詳細: http://env.example/docs/ACTIONS.md") {
+		t.Errorf("compact does not use HERDR_BOARD_URL:\n%s", compact)
+	}
+}
+
+func TestActionsBuildErrors(t *testing.T) {
+	t.Run("arguments are a usage error", func(t *testing.T) {
+		var stdout, stderr bytes.Buffer
+		if code := run([]string{"actions", "build", "extra"}, &stdout, &stderr); code != 2 {
+			t.Errorf("exit code = %d, want 2", code)
+		}
+	})
+	t.Run("a herdr failure fails after the files are written", func(t *testing.T) {
+		root := t.TempDir()
+		t.Setenv("HERDR_TASKS_ROOT", root)
+		stubHerdr(t, ``, 1)
+		var stdout, stderr bytes.Buffer
+		if code := run([]string{"actions", "build"}, &stdout, &stderr); code != 1 {
+			t.Errorf("exit code = %d, want 1", code)
+		}
+		if _, err := os.Stat(filepath.Join(root, "ACTIONS.md")); err != nil {
+			t.Errorf("ACTIONS.md was not written: %v", err)
+		}
+		if !strings.Contains(stderr.String(), "herdr") {
+			t.Errorf("stderr = %q, want the herdr error", stderr.String())
+		}
+	})
 }
