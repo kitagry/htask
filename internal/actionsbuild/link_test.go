@@ -40,6 +40,12 @@ func TestLinkRefs(t *testing.T) {
 			want:        []string{"  - [widget#3](https://github.com/example/widget/issues/3), PR: [widget#4](https://github.com/example/widget/issues/4), fixes  [widget#5](https://github.com/example/widget/issues/5)"},
 		},
 		{
+			name:        "a keyword glued to the number stays, apart from the link",
+			lines:       []string{"  - closes#5"},
+			defaultRepo: "example/widget",
+			want:        []string{"  - closes [widget#5](https://github.com/example/widget/issues/5)"},
+		},
+		{
 			name:        "a dotted or hyphenated number is not a reference",
 			lines:       []string{"  - PR #1.2 and gadget#3-x"},
 			defaultRepo: "example/widget",

@@ -24,6 +24,12 @@ func TestFind(t *testing.T) {
 			want: []ghref.Ref{{Line: 1, Col: 1, Text: "gokart#715", Kind: ghref.Repo, Repo: "gokart", Number: 715}},
 		},
 		{
+			// Lint reports it as written; Resolver reads the keyword.
+			name: "keyword glued to the number",
+			src:  "closes#5",
+			want: []ghref.Ref{{Line: 1, Col: 1, Text: "closes#5", Kind: ghref.Repo, Repo: "closes", Number: 5}},
+		},
+		{
 			name: "PR #N",
 			src:  "merge PR #42 please",
 			want: []ghref.Ref{{Line: 1, Col: 7, Text: "PR #42", Kind: ghref.Prefixed, Number: 42}},

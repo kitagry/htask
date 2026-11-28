@@ -51,6 +51,13 @@ func TestResolve(t *testing.T) {
 			want: "issue [#726](https://github.com/m3dev/gokart/issues/726) 作成 (Closes [#713](https://github.com/m3dev/gokart/issues/713))"},
 		{name: "Part of / Fixes / Refs in any case", r: withDefault, in: "Part of #1, fixes #2, Refs #3, pr #4",
 			want: "Part of [#1](https://github.com/m3dev/gokart/issues/1), fixes [#2](https://github.com/m3dev/gokart/issues/2), Refs [#3](https://github.com/m3dev/gokart/issues/3), pr [#4](https://github.com/m3dev/gokart/issues/4)"},
+		{name: "keyword glued to the number", r: withDefault, in: "closes#5, Fixes#6 REFS#7",
+			want: "closes[#5](https://github.com/m3dev/gokart/issues/5), Fixes[#6](https://github.com/m3dev/gokart/issues/6) REFS[#7](https://github.com/m3dev/gokart/issues/7)"},
+		{name: "glued keyword without a default is left", r: noDefault, in: "closes#5", want: "closes#5"},
+		{name: "task named like a glued keyword is an item ID", r: ghref.Resolver{DefaultRepo: "m3dev/gokart", IsTask: func(n string) bool { return n == "refs" }},
+			in: "refs#3", want: "refs#3"},
+		{name: "glued keyword continues a chain", r: withDefault, in: "fixes#5 / #6",
+			want: "fixes[#5](https://github.com/m3dev/gokart/issues/5) / [#6](https://github.com/m3dev/gokart/issues/6)"},
 		{name: "PR: #N", r: withDefault, in: "PR: #12 / 状態: merged",
 			want: "PR: [#12](https://github.com/m3dev/gokart/issues/12) / 状態: merged"},
 		{name: "spaces after the keyword", r: withDefault, in: "PR   #12 Fixes:  #13",
@@ -118,6 +125,18 @@ func TestResolveLinkFields(t *testing.T) {
 	}
 	if u := got[0].URL(); u != "https://github.com/m3dev/gokart/issues/5" {
 		t.Errorf("URL() = %q", u)
+	}
+}
+
+func TestResolveGluedKeywordLink(t *testing.T) {
+	r := ghref.Resolver{DefaultRepo: "m3dev/gokart", Repos: map[string]string{"closes": "o/closes"}}
+	got := r.Resolve("x closes#5", "")
+	want := []ghref.Link{{
+		Ref:  ghref.Ref{Line: 1, Col: 3, Text: "closes#5", Kind: ghref.Repo, Repo: "closes", Number: 5},
+		Repo: "m3dev/gokart", Start: 8, End: 10, RefStart: 8,
+	}}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("Resolve mismatch (-want +got):\n%s", diff)
 	}
 }
 
