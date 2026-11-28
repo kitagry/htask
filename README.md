@@ -23,7 +23,24 @@ Commands take the form `htask <noun> <verb>`.
 | Command | Description |
 |---|---|
 | `htask version` | Print the htask version |
+| `htask actions build [--board-url URL]` | Rebuild `ACTIONS.md` and `ACTIONS.compact.md` in the tasks root from every task, and update herdr's sidebar counts |
 | `htask actions lint [--json] <ACTIONS.md>...` | Report PR / issue references that are not links. Exits 0 when clean, 1 on violations, 2 on usage errors |
+
+### `htask actions build`
+
+Collects the open items of every `<root>/<task>/ACTIONS.md` and of `<root>/.master-actions.md` into `<root>/ACTIONS.md`, one `## <mark>` section per status (✅ items are dropped). Item IDs become `<task>#<ID>`, and references are linked where the repo is known:
+
+- `owner/repo#N` always; `repo#N` when `repo` is a repo of any task
+- `PR #N`, `issue #N` and `Fixes` / `Closes` / `Refs` / `Part of #N` when the task has one repo: the one of its open tabs (`## Repos` in `TASK.md` and git checkouts in the task directory), or of its finished tabs (`## Done`) when none is open
+- `#N` right after a link made here (`gadget#1 / #2`); any other bare `#N` is left alone
+
+`ACTIONS.compact.md` keeps only the headings and each item's first line. With a board URL, each `<task>#<ID>` links to `<URL>/<task>/ACTIONS.md`. A file is rewritten only when more than its time changed. Then each herdr workspace gets the count of its open items (🔴🟠🟢) as the `$actions` sidebar token: the master workspace from `<root>/ACTIONS.md`, a task workspace from its own file.
+
+| Environment | Default | |
+|---|---|---|
+| `HERDR_TASKS_ROOT` | `~/tasks` | tasks root |
+| `HERDR_BOARD_URL` | | herdr-board's docs URL; `--board-url` overrides it |
+| `MASTER_WORKSPACE` | `master` | label of the master workspace |
 
 ### `htask actions lint`
 
@@ -36,7 +53,13 @@ ACTIONS.md:3: PR #42 is not a link
 Flagged: `owner/repo#N`, `repo#N`, `PR #N` / `PRs #N` / `issue #N`, and bare `#N`.
 Not flagged: the item ID at the head of an item, in the form `([A-Z]+-?)?[0-9]+[a-z]?` (`- **🟠 3 ...`, `M1`, `16a`, `CI-9`), a list of them (`10・11`, `1〜9`), or `<task>#<ID>` after a status mark in aggregated files; `ACTIONS 12` / `ACTIONS #12`; anything inside Markdown links, URLs, code spans, code blocks and HTML comments. Anything else at the item head, such as `- **✅ #688 ...`, is still flagged.
 
-The detection lives in the [`ghref`](https://pkg.go.dev/github.com/kitagry/htask/ghref) package so other tools can share it.
+## Packages
+
+Shared with other tools such as herdr-board:
+
+- [`ghref`](https://pkg.go.dev/github.com/kitagry/htask/ghref): GitHub references in Markdown that are not links
+- [`actionsmd`](https://pkg.go.dev/github.com/kitagry/htask/actionsmd): items of `ACTIONS.md`, per task and aggregated
+- [`taskmd`](https://pkg.go.dev/github.com/kitagry/htask/taskmd): `## Repos` / `## Done` of `TASK.md`
 
 ## License
 

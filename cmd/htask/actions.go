@@ -1,12 +1,17 @@
 package main
 
 import (
+	"context"
 	"encoding/json/v2"
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
+	"time"
 
 	"github.com/kitagry/htask/ghref"
+	"github.com/kitagry/htask/internal/actionsbuild"
+	"github.com/kitagry/htask/internal/herdr"
 )
 
 type lintViolation struct {
@@ -61,4 +66,50 @@ func runActionsLint(args []string, stdout, stderr io.Writer) int {
 		return exitFail
 	}
 	return exitOK
+}
+
+func runActionsBuild(args []string, _, stderr io.Writer) int {
+	fs := newFlagSet("actions build", "[--board-url URL]", stderr)
+	boardURL := fs.String("board-url", os.Getenv("HERDR_BOARD_URL"), "herdr-board's docs URL to link items to (default $HERDR_BOARD_URL)")
+	if code, ok := parseFlags(fs, args); !ok {
+		return code
+	}
+	if fs.NArg() != 0 {
+		fs.Usage()
+		return exitUsage
+	}
+	root, err := tasksRoot()
+	if err != nil {
+		fmt.Fprintf(stderr, "htask actions build: %v\n", err)
+		return exitFail
+	}
+	b := actionsbuild.Builder{TasksRoot: root, BoardURL: *boardURL, Now: time.Now}
+	if err := b.Build(); err != nil {
+		fmt.Fprintf(stderr, "htask actions build: %v\n", err)
+		return exitFail
+	}
+	master := os.Getenv("MASTER_WORKSPACE")
+	if master == "" {
+		master = "master"
+	}
+	// A herdr that hangs must not keep the build, run from hooks, from ending.
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if err := actionsbuild.Report(ctx, herdr.CLI{}, root, master); err != nil {
+		fmt.Fprintf(stderr, "htask actions build: %v\n", err)
+		return exitFail
+	}
+	return exitOK
+}
+
+// tasksRoot is where the task directories are: $HERDR_TASKS_ROOT, or ~/tasks.
+func tasksRoot() (string, error) {
+	if root := os.Getenv("HERDR_TASKS_ROOT"); root != "" {
+		return root, nil
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(home, "tasks"), nil
 }
