@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -50,7 +51,11 @@ func runTaskmdLabel(args []string, stdout, stderr io.Writer) int {
 	}
 	// A task without TASK.md has no lines to resolve against, so the name
 	// is the label as given, as for a name no line matches.
-	b, _ := os.ReadFile(fs.Arg(0))
+	b, err := os.ReadFile(fs.Arg(0))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		fmt.Fprintf(stderr, "htask taskmd label: %v\n", err)
+		return exitFail
+	}
 	fmt.Fprintln(stdout, taskmd.ResolveLabel(string(b), fs.Arg(1)))
 	return exitOK
 }
@@ -88,7 +93,8 @@ func runTaskmdClose(args []string, _, stderr io.Writer) int {
 }
 
 // editFile rewrites path with edit, through a temporary file renamed over it,
-// so a reader never sees half a file. The file keeps its mode.
+// so a reader never sees half a file. The file keeps its mode, and a symlink
+// stays a symlink. A file the edit leaves as it is is not written.
 func editFile(name, path string, stderr io.Writer, edit func(string) string) int {
 	if err := rewrite(path, edit); err != nil {
 		fmt.Fprintf(stderr, "htask %s: %v\n", name, err)
@@ -102,9 +108,20 @@ func rewrite(path string, edit func(string) string) (err error) {
 	if err != nil {
 		return err
 	}
+	// Renaming over a symlink would replace it with a regular file.
+	path, err = filepath.EvalSymlinks(path)
+	if err != nil {
+		return err
+	}
 	b, err := os.ReadFile(path)
 	if err != nil {
 		return err
+	}
+	src := string(b)
+	out := edit(src)
+	// Watchers of TASK.md should not wake for a no-op edit.
+	if out == src {
+		return nil
 	}
 	tmp, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".tmp*")
 	if err != nil {
@@ -116,10 +133,14 @@ func rewrite(path string, edit func(string) string) (err error) {
 			_ = os.Remove(tmp.Name())
 		}
 	}()
-	if _, err := tmp.WriteString(edit(string(b))); err != nil {
+	if _, err := tmp.WriteString(out); err != nil {
 		return err
 	}
 	if err := tmp.Chmod(info.Mode().Perm()); err != nil {
+		return err
+	}
+	// Without this, a crash right after the rename can leave an empty file.
+	if err := tmp.Sync(); err != nil {
 		return err
 	}
 	if err := tmp.Close(); err != nil {

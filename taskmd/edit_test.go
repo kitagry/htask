@@ -59,6 +59,11 @@ func TestAddRepo(t *testing.T) {
 			src:  "",
 			want: "",
 		},
+		{
+			name: "only the first Repos section gets the line",
+			src:  "## Repos\n- `a`: /src/a\n## Repos notes\nn\n",
+			want: "## Repos\n- `a`: /src/a\n" + line + "\n## Repos notes\nn\n",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -149,6 +154,12 @@ func TestMoveToDone(t *testing.T) {
 			src:   "## Done\n- `x`: /src/x\n## Repos\n- `a`: /src/a\n## Done later\n- `y`: /src/y\n",
 			label: "a",
 			want:  "## Done\n- `x`: /src/x\n## Repos\n## Done later\n- `y`: /src/y\n- `a`: /src/a\n",
+		},
+		{
+			name:  "the indented lines under the line move with it",
+			src:   "## Repos\n- `a`: /src/a\n  - PR 1\n\t- note\n- `b`: /src/b\n  - PR 2\n## Done\n",
+			label: "a",
+			want:  "## Repos\n- `b`: /src/b\n  - PR 2\n## Done\n- `a`: /src/a\n  - PR 1\n\t- note\n",
 		},
 		{
 			name:  "missing final newline is added",
@@ -246,6 +257,16 @@ func TestClose(t *testing.T) {
 			name: "missing final newline is added",
 			src:  "# t\ncreated: 2026-11-27",
 			want: "# t\ncreated: 2026-11-27\nclosed: 2026-12-12\n",
+		},
+		{
+			name: "an already closed task is left as it is",
+			src:  "# t\ncreated: 2026-11-27\nclosed: 2026-12-01\n",
+			want: "# t\ncreated: 2026-11-27\nclosed: 2026-12-01\n",
+		},
+		{
+			name: "an already closed task without created: is left as it is",
+			src:  "# t\nclosed: 2026-12-01\n",
+			want: "# t\nclosed: 2026-12-01\n",
 		},
 	}
 	for _, tt := range tests {

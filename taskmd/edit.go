@@ -11,13 +11,13 @@ import (
 // is Repos too), and every line is written back with a newline, including a
 // last line that had none.
 
-// AddRepo appends line at the end of the "## Repos" section, so entries stay
-// in added order. Blank lines at the end of the section are kept below it, as
-// the gap before the next heading. Without a Repos section src is returned as
-// it is.
+// AddRepo appends line at the end of the first "## Repos" section, so entries
+// stay in added order. Blank lines at the end of the section are kept below
+// it, as the gap before the next heading. Without a Repos section src is
+// returned as it is.
 func AddRepo(src, line string) string {
 	var out []string
-	inRepos, blanks := false, 0
+	inRepos, added, blanks := false, false, 0
 	for _, l := range splitLines(src) {
 		if inRepos && l == "" {
 			blanks++
@@ -25,13 +25,15 @@ func AddRepo(src, line string) string {
 		}
 		if inRepos && strings.HasPrefix(l, "## ") {
 			out = append(out, line)
-			inRepos = false
+			inRepos, added = false, true
 		}
 		for ; blanks > 0; blanks-- {
 			out = append(out, "")
 		}
 		out = append(out, l)
-		if strings.HasPrefix(l, "## Repos") {
+		// Only the first section gets the line: a later heading that also
+		// starts with "## Repos" would otherwise get a copy of it.
+		if !added && strings.HasPrefix(l, "## Repos") {
 			inRepos = true
 		}
 	}
@@ -44,20 +46,26 @@ func AddRepo(src, line string) string {
 	return joinLines(out)
 }
 
-// MoveToDone moves the first "- `<label>`: ..." line to the end of the
-// "## Done" section, which is added at the end when there is none. src is
-// returned as it is when no line has the label.
+// MoveToDone moves the first "- `<label>`: ..." line, with the indented lines
+// under it, to the end of the "## Done" section, which is added at the end
+// when there is none. src is returned as it is when no line has the label.
 func MoveToDone(src, label string) string {
 	prefix := "- `" + label + "`:"
-	var lines []string
-	var moved string
-	found := false
+	var lines, moved []string
+	found, moving := false, false
 	doneAt := -1
 	for _, l := range splitLines(src) {
 		if !found && strings.HasPrefix(l, prefix) {
-			moved, found = l, true
+			moved, found, moving = []string{l}, true, true
 			continue
 		}
+		// The indented bullets under an entry are its details (see Parse);
+		// left behind, they would be read as the previous entry's.
+		if moving && l != "" && (l[0] == ' ' || l[0] == '\t') {
+			moved = append(moved, l)
+			continue
+		}
+		moving = false
 		lines = append(lines, l)
 		if strings.HasPrefix(l, "## Done") {
 			doneAt = len(lines) - 1
@@ -80,7 +88,7 @@ func MoveToDone(src, label string) string {
 	for endAt > doneAt && lines[endAt] == "" {
 		endAt--
 	}
-	return joinLines(slices.Insert(lines, endAt+1, moved))
+	return joinLines(slices.Insert(lines, endAt+1, moved...))
 }
 
 var labelLine = regexp.MustCompile("^- `([^`]*)`:")
@@ -111,7 +119,7 @@ func DirName(label string) string {
 
 // Close adds "closed: <date>" under "created:" on the second line, or as the
 // second line for tasks made before "created:" existed. A file of one line or
-// none is returned as it is.
+// none, or one already closed, is returned as it is.
 func Close(src, date string) string {
 	lines := splitLines(src)
 	if len(lines) < 2 {
@@ -120,6 +128,10 @@ func Close(src, date string) string {
 	at := 1
 	if strings.HasPrefix(lines[1], "created:") {
 		at = 2
+	}
+	// A retried close must not stack a second "closed:" line.
+	if at < len(lines) && strings.HasPrefix(lines[at], "closed:") {
+		return joinLines(lines)
 	}
 	return joinLines(slices.Insert(lines, at, "closed: "+date))
 }

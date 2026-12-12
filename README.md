@@ -65,13 +65,13 @@ Not flagged: the item ID at the head of an item, in the form `([A-Z]+-?)?[0-9]+[
 
 ### `htask taskmd`
 
-Edits `TASK.md` in place, as the herdr-task scripts did with awk: the file is written to a temporary file and renamed over the old one, keeping its mode. Exit codes: 0 on success, 1 when the file cannot be read or written, 2 on usage errors. The commands that edit print nothing.
+Edits `TASK.md` in place, as the herdr-task scripts did with awk: the file is written to a temporary file and renamed over the old one (the target of a symlink), keeping its mode. A file the edit does not change is not written. Exit codes: 0 on success, 1 when the file cannot be read or written, 2 on usage errors. The commands that edit print nothing.
 
-- `add-repo`: the line goes after the last line of the section whose heading starts with `## Repos`, above the blank lines before the next `## ` heading. Without that section the file is left as it is
-- `done`: the first line in the file that starts with ``- `<label>`:`` moves after the last line of the last section whose heading starts with `## Done`. Without one, a blank line and `## Done` are added at the end first. Without the line the file is left as it is
+- `add-repo`: the line goes after the last line of the first section whose heading starts with `## Repos`, above the blank lines before the next `## ` heading. Without that section the file is left as it is
+- `done`: the first line in the file that starts with ``- `<label>`:``, with the indented lines under it, moves after the last line of the last section whose heading starts with `## Done`. Without one, a blank line and `## Done` are added at the end first. Without the line the file is left as it is
 - `label`: prints the label of the first ``- `<label>`:`` line whose label or directory name is `<name>`, else `<name>` itself (also when `TASK.md` does not exist)
 - `dir-name`: each character other than `[A-Za-z0-9._-]` becomes `-` (`bqls#671` → `bqls-671`)
-- `close`: `closed: <date>` (default today) goes under `created:` on the second line, or becomes the second line. A file of one line is left as it is
+- `close`: `closed: <date>` (default today) goes under `created:` on the second line, or becomes the second line. A file of one line, or one with `closed:` there already, is left as it is
 
 A last line without a newline gets one.
 

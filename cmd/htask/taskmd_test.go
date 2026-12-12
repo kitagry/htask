@@ -187,6 +187,73 @@ func TestTaskmd(t *testing.T) {
 	}
 }
 
+func TestTaskmdEditKeepsSymlink(t *testing.T) {
+	dir := t.TempDir()
+	target := filepath.Join(dir, "real.md")
+	if err := os.WriteFile(target, []byte(taskMD), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(dir, "TASK.md")
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+
+	var stdout, stderr bytes.Buffer
+	if got := run([]string{"taskmd", "done", link, "bqls#671"}, &stdout, &stderr); got != exitOK {
+		t.Fatalf("exit code = %d, want 0 (stderr: %q)", got, stderr.String())
+	}
+	info, err := os.Lstat(link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode()&os.ModeSymlink == 0 {
+		t.Errorf("TASK.md is no longer a symlink: mode %v", info.Mode())
+	}
+	want := "# t\ncreated: 2026-11-27\n\n## Repos\n- `other`: /src/other\n\n## Done\n- `bqls#671`: /src/bqls\n"
+	if diff := cmp.Diff(want, readFile(t, target)); diff != "" {
+		t.Errorf("target mismatch (-want +got):\n%s", diff)
+	}
+}
+
+func TestTaskmdUnchangedFileIsNotRewritten(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "TASK.md")
+	if err := os.WriteFile(file, []byte(taskMD), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	old := time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)
+	if err := os.Chtimes(file, old, old); err != nil {
+		t.Fatal(err)
+	}
+
+	var stdout, stderr bytes.Buffer
+	if got := run([]string{"taskmd", "done", file, "nope"}, &stdout, &stderr); got != exitOK {
+		t.Fatalf("exit code = %d, want 0 (stderr: %q)", got, stderr.String())
+	}
+	info, err := os.Stat(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !info.ModTime().Equal(old) {
+		t.Errorf("TASK.md was rewritten: mtime %v, want %v", info.ModTime(), old)
+	}
+}
+
+func TestTaskmdLabelReportsUnreadableFile(t *testing.T) {
+	// A directory cannot be read as a file, an error other than "not exist".
+	dir := t.TempDir()
+	var stdout, stderr bytes.Buffer
+	if got := run([]string{"taskmd", "label", dir, "bqls-671"}, &stdout, &stderr); got != exitFail {
+		t.Errorf("exit code = %d, want %d", got, exitFail)
+	}
+	if stdout.Len() != 0 {
+		t.Errorf("stdout = %q, want empty", stdout.String())
+	}
+	if !strings.Contains(stderr.String(), "htask taskmd label") {
+		t.Errorf("stderr = %q, want it to name the command", stderr.String())
+	}
+}
+
 func readFile(t *testing.T, path string) string {
 	t.Helper()
 	b, err := os.ReadFile(path)
