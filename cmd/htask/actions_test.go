@@ -24,6 +24,7 @@ func TestActionsLint(t *testing.T) {
 	dir := t.TempDir()
 	clean := writeFile(t, dir, "clean.md", "- **🟠 1 [htask#1](https://github.com/kitagry/htask/pull/1) を merge してよい?**\n")
 	dirty := writeFile(t, dir, "dirty.md", "- **🟠 1 PR #42 を merge してよい?**\n  - #7 と gokart#715\n")
+	noID := writeFile(t, dir, "noid.md", "- **🟢 Check PR #3**\n- **✅ done without ID**\n- **🟠 2 fine**\n- **⏳ wait for it**\n- **🟠 merge it?** → ✅ 済み\n")
 
 	tests := []struct {
 		name       string
@@ -49,9 +50,27 @@ func TestActionsLint(t *testing.T) {
 			name:     "json output",
 			args:     []string{"actions", "lint", "--json", dirty},
 			wantCode: 1,
-			wantStdout: `[{"file":"` + dirty + `","line":1,"col":12,"ref":"PR #42"},` +
-				`{"file":"` + dirty + `","line":2,"col":5,"ref":"#7"},` +
-				`{"file":"` + dirty + `","line":2,"col":12,"ref":"gokart#715"}]` + "\n",
+			wantStdout: `[{"file":"` + dirty + `","line":1,"col":12,"kind":"ref","ref":"PR #42"},` +
+				`{"file":"` + dirty + `","line":2,"col":5,"kind":"ref","ref":"#7"},` +
+				`{"file":"` + dirty + `","line":2,"col":12,"kind":"ref","ref":"gokart#715"}]` + "\n",
+		},
+		{
+			// Done items need no answer, so they may go without an ID, also when
+			// "→ ✅" is appended to an item that is otherwise left as it was.
+			name:     "open items without an ID",
+			args:     []string{"actions", "lint", noID},
+			wantCode: 1,
+			wantStdout: noID + ":1: item has no ID\n" +
+				noID + ":1: PR #3 is not a link\n" +
+				noID + ":4: item has no ID\n",
+		},
+		{
+			name:     "json output for an item without an ID",
+			args:     []string{"actions", "lint", "--json", noID},
+			wantCode: 1,
+			wantStdout: `[{"file":"` + noID + `","line":1,"col":1,"kind":"no-id"},` +
+				`{"file":"` + noID + `","line":1,"col":16,"kind":"ref","ref":"PR #3"},` +
+				`{"file":"` + noID + `","line":4,"col":1,"kind":"no-id"}]` + "\n",
 		},
 		{
 			name:       "json output without violations is an empty array",

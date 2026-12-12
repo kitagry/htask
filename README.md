@@ -24,11 +24,11 @@ Commands take the form `htask <noun> <verb>`.
 |---|---|
 | `htask version` | Print the htask version |
 | `htask actions build [--board-url URL]` | Rebuild `ACTIONS.md` and `ACTIONS.compact.md` in the tasks root from every task, and update herdr's sidebar counts |
-| `htask actions lint [--json] <ACTIONS.md>...` | Report PR / issue references that are not links. Exits 0 when clean, 1 on violations, 2 on usage errors |
+| `htask actions lint [--json] <ACTIONS.md>...` | Report PR / issue references that are not links and open items without an ID. Exits 0 when clean, 1 on violations, 2 on usage errors |
 
 ### `htask actions build`
 
-Collects the open items of every `<root>/<task>/ACTIONS.md` and of `<root>/.master-actions.md` into `<root>/ACTIONS.md`, one `## <mark>` section per status (✅ items are dropped). Item IDs become `<task>#<ID>`, and references are linked where the repo is known:
+Collects the open items of every `<root>/<task>/ACTIONS.md` and of `<root>/.master-actions.md` into `<root>/ACTIONS.md`, one `## <mark>` section per status (✅ items are dropped). Item IDs become `<task>#<ID>`; an item without an ID is copied as it is, and references are linked where the repo is known:
 
 - `owner/repo#N` always (the owner must be a valid GitHub name); `repo#N` when `repo` is a repo of the tasks and no two owners share the name. `<task>#N` is an item, never a repo
 - `PR #N`, `issue #N`, `Closes` / `Fixes` / `Refs` / `Part of #N` (any case, with an optional `:` and up to three spaces) when the task has one repo: the one of its open tabs (`## Repos` in `TASK.md` and git checkouts in the task directory), or of its finished tabs (`## Done`) when none is open
@@ -46,11 +46,14 @@ The rules are those of `ghref.Resolver`, which herdr-board uses too.
 
 ### `htask actions lint`
 
-PRs and issues in `ACTIONS.md` must be written as `[repo#N](https://github.com/<owner>/<repo>/pull/N)` (`/issues/N` for issues). The lint prints one line per reference that is not a link:
+PRs and issues in `ACTIONS.md` must be written as `[repo#N](https://github.com/<owner>/<repo>/pull/N)` (`/issues/N` for issues). The human answers an item by its ID, so each open item (🔴🟠🟢⏳) needs one. The lint prints one line per violation:
 
 ```
 ACTIONS.md:3: PR #42 is not a link
+ACTIONS.md:5: item has no ID
 ```
+
+With `--json`, each violation has `"kind"`: `"ref"` for a reference (with `"ref"`, its text) or `"no-id"` for an item without an ID.
 
 Flagged: `owner/repo#N`, `repo#N`, `PR #N` / `PRs #N` / `issue #N`, and bare `#N`.
 Not flagged: the item ID at the head of an item, in the form `([A-Z]+-?)?[0-9]+[a-z]?` (`- **🟠 3 ...`, `M1`, `16a`, `CI-9`), a list of them (`10・11`, `1〜9`), or `<task>#<ID>` after a status mark in aggregated files; `ACTIONS 12` / `ACTIONS #12`; anything inside Markdown links, URLs, code spans, code blocks and HTML comments. Anything else at the item head, such as `- **✅ #688 ...`, is still flagged.

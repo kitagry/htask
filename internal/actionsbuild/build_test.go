@@ -129,7 +129,7 @@ func TestBuildCompactWithBoardURL(t *testing.T) {
 		"- **🟢 M2 master item**\n" +
 		"- **🟢 [ci#A266](" + board + "/ci/ACTIONS.md)\tletter after a tab**\n" +
 		"- **🟢 [ci#A266c](" + board + "/ci/ACTIONS.md) lowercase suffix**\n" +
-		"- **🟢 ci#A266bc two lowercase letters**\n" +
+		"- **🟢 A266bc two lowercase letters**\n" +
 		"- **🟢 ci#GM-24/25 no space after the number**\n" +
 		"\n" +
 		"全体の詳細: " + board + "/ACTIONS.md\n"
@@ -279,14 +279,14 @@ func TestBuildItemsUnderEveryMark(t *testing.T) {
 
 func TestBuildDoesNotLinkTheTaskAsARepo(t *testing.T) {
 	root := t.TempDir()
-	// The task shares its name with a repo, and "3:" is not an item ID.
+	// The task shares its name with a repo.
 	gitCheckout(t, filepath.Join(root, "gadget/repo"), "git@github.com:other/gadget.git")
-	write(t, filepath.Join(root, "gadget/ACTIONS.md"), "- **🟠 3: merge**\n")
+	write(t, filepath.Join(root, "gadget/ACTIONS.md"), "- **🟠 3 merge**\n")
 	b := Builder{TasksRoot: root, Now: func() time.Time { return now }}
 	if err := b.Build(); err != nil {
 		t.Fatal(err)
 	}
-	if got := read(t, filepath.Join(root, "ACTIONS.md")); !strings.Contains(got, "- **🟠 gadget#3: merge**\n") {
+	if got := read(t, filepath.Join(root, "ACTIONS.md")); !strings.Contains(got, "- **🟠 gadget#3 merge**\n") {
 		t.Errorf("the task was linked:\n%s", got)
 	}
 }
@@ -310,5 +310,33 @@ func TestRemoteRepo(t *testing.T) {
 		if got != want {
 			t.Errorf("remoteRepo(%q) = %q, want %q", url, got, want)
 		}
+	}
+}
+
+func TestBuildLeavesItemsWithoutIDAsTheyAre(t *testing.T) {
+	root := t.TempDir()
+	write(t, filepath.Join(root, "foo/ACTIONS.md"),
+		"- **🟢 Check it**\n"+
+			"- **🟢 3: not an ID either**\n"+
+			"- **🟠 10・11 merge both**\n"+
+			"- **🟠 1〜9 read them**\n")
+	b := Builder{TasksRoot: root, Now: func() time.Time { return now }}
+	if err := b.Build(); err != nil {
+		t.Fatal(err)
+	}
+	got := read(t, filepath.Join(root, "ACTIONS.md"))
+	for _, want := range []string{
+		"- **🟢 Check it**\n",
+		"- **🟢 3: not an ID either**\n",
+		"- **🟠 foo#10・11 merge both**\n",
+		"- **🟠 foo#1〜9 read them**\n",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("ACTIONS.md does not contain %q:\n%s", want, got)
+		}
+	}
+	// Items without an ID still need the human, so they are counted.
+	if got := read(t, filepath.Join(root, "ACTIONS.compact.md")); !strings.Contains(got, "- **🟢 Check it**\n") {
+		t.Errorf("ACTIONS.compact.md lost the item without an ID:\n%s", got)
 	}
 }

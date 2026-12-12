@@ -1,24 +1,64 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json/v2"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
+	"github.com/kitagry/htask/actionsmd"
 	"github.com/kitagry/htask/ghref"
 	"github.com/kitagry/htask/internal/actionsbuild"
 	"github.com/kitagry/htask/internal/herdr"
+)
+
+// Kinds of lint violations.
+const (
+	// lintRef is a PR / issue reference that is not a link.
+	lintRef = "ref"
+	// lintNoID is an open item without an ID, which the human cannot answer.
+	lintNoID = "no-id"
 )
 
 type lintViolation struct {
 	File string `json:"file"`
 	Line int    `json:"line"`
 	Col  int    `json:"col"`
-	Ref  string `json:"ref"`
+	Kind string `json:"kind"`
+	Ref  string `json:"ref,omitempty"`
+}
+
+func (v lintViolation) String() string {
+	if v.Kind == lintNoID {
+		return fmt.Sprintf("%s:%d: item has no ID", v.File, v.Line)
+	}
+	return fmt.Sprintf("%s:%d: %s is not a link", v.File, v.Line, v.Ref)
+}
+
+// lintFile returns the violations of one file in the order of their place.
+func lintFile(path, src string) []lintViolation {
+	var vs []lintViolation
+	for _, sec := range actionsmd.Parse(src).Sections {
+		for _, it := range sec.Items {
+			// Done items need no answer. Status, not Mark, tells them, since
+			// "→ ✅" is appended to an item that keeps its mark.
+			if it.Mark != "" && it.Status(sec.Heading) != actionsmd.MarkDone && !it.HasID() {
+				vs = append(vs, lintViolation{File: path, Line: it.Line, Col: 1, Kind: lintNoID})
+			}
+		}
+	}
+	for _, r := range ghref.Find(src) {
+		vs = append(vs, lintViolation{File: path, Line: r.Line, Col: r.Col, Kind: lintRef, Ref: r.Text})
+	}
+	slices.SortStableFunc(vs, func(a, b lintViolation) int {
+		return cmp.Or(cmp.Compare(a.Line, b.Line), cmp.Compare(a.Col, b.Col))
+	})
+	return vs
 }
 
 func runActionsLint(args []string, stdout, stderr io.Writer) int {
@@ -46,9 +86,7 @@ func runActionsLint(args []string, stdout, stderr io.Writer) int {
 
 	violations := []lintViolation{}
 	for i, path := range fs.Args() {
-		for _, r := range ghref.Find(srcs[i]) {
-			violations = append(violations, lintViolation{File: path, Line: r.Line, Col: r.Col, Ref: r.Text})
-		}
+		violations = append(violations, lintFile(path, srcs[i])...)
 	}
 
 	if *asJSON {
@@ -59,7 +97,7 @@ func runActionsLint(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stdout)
 	} else {
 		for _, v := range violations {
-			fmt.Fprintf(stdout, "%s:%d: %s is not a link\n", v.File, v.Line, v.Ref)
+			fmt.Fprintln(stdout, v)
 		}
 	}
 	if len(violations) > 0 {

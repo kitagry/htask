@@ -204,3 +204,32 @@ func TestParseTitleEndsItemText(t *testing.T) {
 		t.Errorf("Title = %q, Text = %q; want the title to end the item's text", f.Title, f.Sections[0].Items[0].Text)
 	}
 }
+
+func TestItemHasID(t *testing.T) {
+	tests := []struct {
+		head string
+		want bool
+	}{
+		{"- **🟠 3 merge?**", true},
+		{"- **🟠 16a merge?**", true},
+		{"- **🟠 M1 merge?**", true},
+		{"- **🟠 CI-9 merge?**", true},
+		{"- **🟢 3** bold ID only", true},
+		{"- **🟠 10・11 merge both?**", true},
+		{"- **🟠 1〜9 read them**", true},
+		{"- **🟠 3, 4 merge?**", true},
+		{"- **🟠 alpha#3 merge?**", true},
+		{"- **3 no mark**", true},
+		{"- **🟢 Check it**", false},
+		{"- **🟢 3: colon is not an ID**", false},
+		{"- **🟠 #688 merge?**", false},
+		{"- **🟠 [gokart#688](https://github.com/m3dev/gokart/pull/688) merge?**", false},
+		{"- plain item", false},
+	}
+	for _, tt := range tests {
+		it := actionsmd.Parse(tt.head).Sections[0].Items[0]
+		if got := it.HasID(); got != tt.want {
+			t.Errorf("HasID(%q) = %v, want %v", tt.head, got, tt.want)
+		}
+	}
+}

@@ -69,7 +69,15 @@ var (
 	listItem = regexp.MustCompile(`^[-*+] `)
 	// itemID is how yourturn tells an item ID: an optional uppercase prefix,
 	// digits and at most one lowercase letter, followed by whitespace.
-	itemID = regexp.MustCompile(`^(?:([a-z0-9][a-z0-9._-]*)#)?((?:[A-Z]+-?)?[0-9]+[a-z]?)(?:\s|\*\*|$)`)
+	itemID = regexp.MustCompile(`^(?:([a-z0-9][a-z0-9._-]*)#)?(` + id + `)(?:\s|\*\*|$)`)
+	// itemIDs also takes several IDs joined by "・", "〜", "~", "," or "/"
+	// ("10・11"), which ID leaves empty.
+	itemIDs = regexp.MustCompile(`^(?:[a-z0-9][a-z0-9._-]*#)?` + idList + `(?:\s|\*\*|$)`)
+)
+
+const (
+	id     = `(?:[A-Z]+-?)?[0-9]+[a-z]?`
+	idList = id + `(?:\s*[・〜~,/]\s*` + id + `)*`
 )
 
 // Parse reads ACTIONS.md.
@@ -161,6 +169,18 @@ func parseHead(line string, lineNo int) Item {
 		it.Task, it.ID = m[1], m[2]
 	}
 	return it
+}
+
+// HasID reports whether the bold part starts with an ID or a list of IDs
+// ("10・11"), after the mark. The human answers an item by its ID, so one
+// without it cannot be answered.
+func (it Item) HasID() bool {
+	rest, ok := strings.CutPrefix(it.Head[2:], "**")
+	if !ok {
+		return false
+	}
+	rest = strings.TrimLeft(strings.TrimPrefix(rest, it.Mark), " \t")
+	return itemIDs.MatchString(rest)
 }
 
 // Counts is the number of open items by mark; waiting and done items are not
