@@ -158,9 +158,10 @@ func openItems(f actionsmd.File, task string, r ghref.Resolver) []item {
 }
 
 // withTask puts "<task>#" after the mark of head, the item's first line after
-// its list marker: "**🟠 3 ..." becomes "**🟠 <task>#3 ...".
+// its list marker: "**🟠 3 ..." becomes "**🟠 <task>#3 ...". An item without an
+// ID is left as it is: "<task>#Check it" names no item.
 func withTask(head string, it actionsmd.Item, task string) string {
-	if task == "" {
+	if task == "" || !it.HasID() {
 		return head
 	}
 	pre := "**" + it.Mark

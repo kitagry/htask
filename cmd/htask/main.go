@@ -30,7 +30,7 @@ type command struct {
 var commands = []command{
 	{name: "version", summary: "print the htask version", run: runVersion},
 	{name: "actions build", summary: "rebuild ~/tasks/ACTIONS.md and ACTIONS.compact.md from every task, and update herdr's sidebar counts", run: runActionsBuild},
-	{name: "actions lint", summary: "report PR / issue references in ACTIONS.md that are not links", run: runActionsLint},
+	{name: "actions lint", summary: "report PR / issue references in ACTIONS.md that are not links, and items without an ID", run: runActionsLint},
 }
 
 func main() {
