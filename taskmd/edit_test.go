@@ -162,6 +162,26 @@ func TestMoveToDone(t *testing.T) {
 			want:  "## Repos\n- `b`: /src/b\n  - PR 2\n## Done\n- `a`: /src/a\n  - PR 1\n\t- note\n",
 		},
 		{
+			name:  "the indented lines end at a heading",
+			src:   "## Repos\n- `a`: /src/a\n  - PR 1\n## Done\n- `old`: /src/old\n",
+			label: "a",
+			want:  "## Repos\n## Done\n- `old`: /src/old\n- `a`: /src/a\n  - PR 1\n",
+		},
+		{
+			name:  "the indented lines end at a line that is not indented",
+			src:   "## Repos\n- `a`: /src/a\n  - PR 1\nnot a detail\n## Done\n",
+			label: "a",
+			want:  "## Repos\nnot a detail\n## Done\n- `a`: /src/a\n  - PR 1\n",
+		},
+		{
+			// As in Parse, indented lines after a blank line are still the
+			// entry's; the blank lines after its last one are not.
+			name:  "blank lines between indented lines move, those after them stay",
+			src:   "## Repos\n- `a`: /src/a\n  - PR 1\n\n  - PR 2\n\n## Done\n",
+			label: "a",
+			want:  "## Repos\n\n## Done\n- `a`: /src/a\n  - PR 1\n\n  - PR 2\n",
+		},
+		{
 			name:  "missing final newline is added",
 			src:   "## Repos\n- `a`: /src/a\n## Done\n- `old`: /src/old",
 			label: "a",

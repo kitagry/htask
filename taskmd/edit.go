@@ -53,23 +53,40 @@ func MoveToDone(src, label string) string {
 	prefix := "- `" + label + "`:"
 	var lines, moved []string
 	found, moving := false, false
+	// blanks are the blank lines seen while moving: they go with the entry
+	// only when another indented line follows.
+	blanks := 0
 	doneAt := -1
 	for _, l := range splitLines(src) {
 		if !found && strings.HasPrefix(l, prefix) {
 			moved, found, moving = []string{l}, true, true
 			continue
 		}
-		// The indented bullets under an entry are its details (see Parse);
-		// left behind, they would be read as the previous entry's.
-		if moving && l != "" && (l[0] == ' ' || l[0] == '\t') {
+		// The indented bullets under an entry are its details (see Parse),
+		// also after a blank line; left behind, they would be read as the
+		// previous entry's.
+		if moving && l == "" {
+			blanks++
+			continue
+		}
+		if moving && (l[0] == ' ' || l[0] == '\t') {
+			for ; blanks > 0; blanks-- {
+				moved = append(moved, "")
+			}
 			moved = append(moved, l)
 			continue
 		}
 		moving = false
+		for ; blanks > 0; blanks-- {
+			lines = append(lines, "")
+		}
 		lines = append(lines, l)
 		if strings.HasPrefix(l, "## Done") {
 			doneAt = len(lines) - 1
 		}
+	}
+	for ; blanks > 0; blanks-- {
+		lines = append(lines, "")
 	}
 	if !found {
 		return joinLines(lines)
