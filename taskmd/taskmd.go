@@ -1,4 +1,4 @@
-// Package taskmd reads a task's TASK.md: the "## Repos" section lists the
+// Package taskmd reads and edits a task's TASK.md: the "## Repos" section lists the
 // task's open tabs and "## Done" the finished ones, one
 // "- `<label>`: <repo path> (branch: ...)" line each.
 package taskmd

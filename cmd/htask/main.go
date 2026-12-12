@@ -31,6 +31,11 @@ var commands = []command{
 	{name: "version", summary: "print the htask version", run: runVersion},
 	{name: "actions build", summary: "rebuild ~/tasks/ACTIONS.md and ACTIONS.compact.md from every task, and update herdr's sidebar counts", run: runActionsBuild},
 	{name: "actions lint", summary: "report PR / issue references in ACTIONS.md that are not links, and items without an ID", run: runActionsLint},
+	{name: "taskmd add-repo", summary: "append a line to the end of ## Repos of TASK.md", run: runTaskmdAddRepo},
+	{name: "taskmd done", summary: "move a tab's line of TASK.md from ## Repos to the end of ## Done", run: runTaskmdDone},
+	{name: "taskmd label", summary: "print the label of the TASK.md line that a label or its directory name refers to", run: runTaskmdLabel},
+	{name: "taskmd dir-name", summary: "print the worktree directory name of a tab label", run: runTaskmdDirName},
+	{name: "taskmd close", summary: "add \"closed: <date>\" under \"created:\" of TASK.md", run: runTaskmdClose},
 }
 
 func main() {

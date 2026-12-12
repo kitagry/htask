@@ -24,6 +24,11 @@ Commands take the form `htask <noun> <verb>`.
 |---|---|
 | `htask version` | Print the htask version |
 | `htask actions build [--board-url URL]` | Rebuild `ACTIONS.md` and `ACTIONS.compact.md` in the tasks root from every task, and update herdr's sidebar counts |
+| `htask taskmd add-repo <TASK.md> <line>` | Append `<line>` to the end of `## Repos` |
+| `htask taskmd done <TASK.md> <label>` | Move the ``- `<label>`: ...`` line to the end of `## Done` |
+| `htask taskmd label <TASK.md> <name>` | Print the label that `<name>` (a label or its directory name) refers to |
+| `htask taskmd dir-name <label>` | Print the worktree directory name of a tab label |
+| `htask taskmd close [--date YYYY-MM-DD] <TASK.md>` | Add `closed: <date>` under `created:` |
 | `htask actions lint [--json] <ACTIONS.md>...` | Report PR / issue references that are not links and open items without an ID. Exits 0 when clean, 1 on violations, 2 on usage errors |
 
 ### `htask actions build`
@@ -58,13 +63,25 @@ With `--json`, each violation has `"kind"`: `"ref"` for a reference (with `"ref"
 Flagged: `owner/repo#N`, `repo#N`, `PR #N` / `PRs #N` / `issue #N`, and bare `#N`.
 Not flagged: the item ID at the head of an item, in the form `([A-Z]+-?)?[0-9]+[a-z]?` (`- **🟠 3 ...`, `M1`, `16a`, `CI-9`), a list of them (`10・11`, `1〜9`), or `<task>#<ID>` after a status mark in aggregated files; `ACTIONS 12` / `ACTIONS #12`; anything inside Markdown links, URLs, code spans, code blocks and HTML comments. Anything else at the item head, such as `- **✅ #688 ...`, is still flagged.
 
+### `htask taskmd`
+
+Edits `TASK.md` in place, as the herdr-task scripts did with awk: the file is written to a temporary file and renamed over the old one, keeping its mode. Exit codes: 0 on success, 1 when the file cannot be read or written, 2 on usage errors. The commands that edit print nothing.
+
+- `add-repo`: the line goes after the last line of the section whose heading starts with `## Repos`, above the blank lines before the next `## ` heading. Without that section the file is left as it is
+- `done`: the first line in the file that starts with ``- `<label>`:`` moves after the last line of the last section whose heading starts with `## Done`. Without one, a blank line and `## Done` are added at the end first. Without the line the file is left as it is
+- `label`: prints the label of the first ``- `<label>`:`` line whose label or directory name is `<name>`, else `<name>` itself (also when `TASK.md` does not exist)
+- `dir-name`: each character other than `[A-Za-z0-9._-]` becomes `-` (`bqls#671` → `bqls-671`)
+- `close`: `closed: <date>` (default today) goes under `created:` on the second line, or becomes the second line. A file of one line is left as it is
+
+A last line without a newline gets one.
+
 ## Packages
 
 Shared with other tools such as herdr-board:
 
 - [`ghref`](https://pkg.go.dev/github.com/kitagry/htask/ghref): GitHub references in Markdown that are not links
 - [`actionsmd`](https://pkg.go.dev/github.com/kitagry/htask/actionsmd): items of `ACTIONS.md`, per task and aggregated
-- [`taskmd`](https://pkg.go.dev/github.com/kitagry/htask/taskmd): `## Repos` / `## Done` of `TASK.md`
+- [`taskmd`](https://pkg.go.dev/github.com/kitagry/htask/taskmd): `## Repos` / `## Done` of `TASK.md`, and the edits of `htask taskmd`
 
 ## License
 
