@@ -3,11 +3,21 @@ version: "2"
 linters:
   enable:
     - errorlint
+    - forbidigo
     - gocritic
     - gomoddirectives
     - misspell
     - usetesting
+  exclusions:
+    rules:
+      - linters: [forbidigo]
+        path-except: '^cmd/htask/scheduler\.go$'
   settings:
+    forbidigo:
+      analyze-types: true
+      forbid:
+        - pattern: '^os\.Remove(All)?$'
+          msg: Use syscall.Unlink to preserve directories during uninstall.
     # htask is imported as a library too: a patch version in the go line makes
     # every importer need that patch, which breaks builds pinned to an older one
     # with GOTOOLCHAIN=local. Importers ignore a toolchain line, but forbidding
