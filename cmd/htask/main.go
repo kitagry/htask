@@ -28,6 +28,12 @@ type command struct {
 }
 
 var commands = []command{
+	taskCommand("watch tick", "run task checks and notify coordinators", taskCLI.tick),
+	taskCommand("watch install", "install the watcher", taskCLI.install),
+	taskCommand("watch uninstall", "remove the watcher", taskCLI.uninstall),
+	taskCommand("note", "append a notebook entry", taskCLI.note),
+	taskCommand("reply-state", "record a reply event", taskCLI.replyState),
+	taskCommand("report", "report to the coordinator or master", taskCLI.report),
 	{name: "version", summary: "print the htask version", run: runVersion},
 	{name: "actions build", summary: "rebuild ~/tasks/ACTIONS.md and ACTIONS.compact.md from every task, and update herdr's sidebar counts", run: runActionsBuild},
 	{name: "actions lint", summary: "report PR / issue references in ACTIONS.md that are not links, and items without an ID", run: runActionsLint},
