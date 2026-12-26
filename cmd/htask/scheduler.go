@@ -30,6 +30,7 @@ func plistPath() string {
 }
 
 func domain() string { return fmt.Sprintf("gui/%d", os.Getuid()) }
+
 func (c taskCLI) install(args []string) int {
 	load := len(args) == 0 || args[0] == ""
 	if !load && args[0] != "--no-load" {
@@ -172,7 +173,10 @@ WantedBy=timers.target
 	return 0
 }
 
-func (c taskCLI) uninstall(_ []string) int {
+func (c taskCLI) uninstall(args []string) int {
+	if len(args) != 0 {
+		return c.fail(2, "usage: %s/uninstall-watch.sh", c.scripts)
+	}
 	switch s := scheduler(); s {
 	case "launchd":
 		_ = exec.Command("launchctl", "bootout", domain()+"/"+label).Run()

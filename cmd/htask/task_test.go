@@ -4,8 +4,11 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 )
 
 func sandbox(t *testing.T) string {
@@ -193,4 +196,83 @@ func TestUninstallKeepsDirectories(t *testing.T) {
 		t.Error("symlink was not removed")
 	}
 	containsFile(t, d+"/target", "keep")
+}
+
+func TestUninstallRejectsArguments(t *testing.T) {
+	d := sandbox(t)
+	t.Setenv("WATCH_SCHEDULER", "launchd")
+	path := d + "/Library/LaunchAgents/com.herdr-task.watch.plist"
+	fixture(t, path, "keep")
+	for _, arg := range []string{"--help", "--dry-run", "", "extra"} {
+		if got := invoke(t, 2, "watch", "uninstall", arg); got != "usage: "+d+"/uninstall-watch.sh\n" {
+			t.Fatal(got)
+		}
+	}
+	containsFile(t, path, "keep")
+	if _, err := os.Stat(d + "/calls"); !os.IsNotExist(err) {
+		t.Fatal("scheduler invoked")
+	}
+}
+
+func TestWatchRelativePaths(t *testing.T) {
+	d := sandbox(t)
+	t.Chdir(d)
+	t.Setenv("HERDR_TASKS_ROOT", "tasks")
+	t.Setenv("WATCH_COMMON_DIR", "common")
+	fixture(t, d+"/common/c.sh", `echo "$WATCH_STATE_DIR"`)
+	fixture(t, d+"/tasks/t/watch.d/t.sh", `echo "$HERDR_TASK_DIR"`)
+	fixture(t, d+"/task-ask.sh", `echo "$2" > "$HOME/msg"`)
+	invoke(t, 0, "watch", "tick")
+	cwd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	containsFile(t, d+"/msg", "[watch] common/c: "+cwd+"/tasks/t/watch.state/common | t: "+cwd+"/tasks/t")
+}
+
+func TestWatchLockRecovery(t *testing.T) {
+	d := sandbox(t)
+	root := d + "/tasks"
+	fixture(t, root+"/.watch.lock/pid", "stale")
+	f, err := os.Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = f.Close() }()
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		t.Fatal(err)
+	}
+	invoke(t, 0, "watch", "tick")
+	containsFile(t, root+"/.watch.lock/pid", "stale")
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_UN); err != nil {
+		t.Fatal(err)
+	}
+	invoke(t, 0, "watch", "tick")
+	containsFile(t, root+"/.watch-last", "")
+}
+
+func TestWatchTimeout(t *testing.T) {
+	for input, seconds := range map[string]int{"": 60, "0": 0, "1": 1, "120": 120, "60s": 60, "-1": 60, "-0": 60, "9223372037": 60, "18446744073709551616": 60} {
+		t.Setenv("WATCH_TIMEOUT", input)
+		if got := watchTimeout(); got != time.Duration(seconds)*time.Second {
+			t.Errorf("%q: got %s want %ds", input, got, seconds)
+		}
+	}
+}
+
+func TestWatchHonorsLivePID(t *testing.T) {
+	d := sandbox(t)
+	lock := d + "/tasks/.watch.lock"
+	if err := os.MkdirAll(lock, 0755); err != nil {
+		t.Fatal(err)
+	}
+	pid := strconv.Itoa(os.Getpid())
+	if err := os.WriteFile(lock+"/pid", []byte(pid+"\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	invoke(t, 0, "watch", "tick")
+	containsFile(t, lock+"/pid", pid)
+	if _, err := os.Stat(d + "/tasks/.watch-last"); !os.IsNotExist(err) {
+		t.Fatal("tick ran despite live lock")
+	}
 }

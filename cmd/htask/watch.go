@@ -3,7 +3,9 @@ package main
 import (
 	"bytes"
 
+	"errors"
 	"fmt"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -56,12 +58,45 @@ func unlockWatch(path string) {
 	_ = syscall.Rmdir(path)
 }
 
+func watchTimeout() time.Duration {
+	raw := os.Getenv("WATCH_TIMEOUT")
+	if raw == "0" {
+		return 0
+	}
+	seconds, err := strconv.ParseUint(raw, 10, 64)
+	if err != nil || seconds == 0 || seconds > math.MaxInt64/uint64(time.Second) {
+		return time.Minute
+	}
+	return time.Duration(seconds) * time.Second
+}
+
 func (c taskCLI) tick(_ []string) int {
+	root, err := filepath.Abs(c.root)
+	if err != nil {
+		return c.fail(1, "%v", err)
+	}
+	c.root = root
+	commonDir, err := filepath.Abs(envOr("WATCH_COMMON_DIR", filepath.Join(c.scripts, "watch.common.d")))
+	if err != nil {
+		return c.fail(1, "%v", err)
+	}
 	if !isDir(c.root) {
 		return 0
 	}
 	if _, err := os.Stat(filepath.Join(c.root, ".watch-disabled")); err == nil {
 		return 0
+	}
+	// Serialize stale lock recovery while keeping the PID directory for older watchers.
+	guard, err := os.Open(c.root)
+	if err != nil {
+		return c.fail(1, "%v", err)
+	}
+	defer func() { _ = guard.Close() }()
+	if err := syscall.Flock(int(guard.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		if errors.Is(err, syscall.EWOULDBLOCK) {
+			return 0
+		}
+		return c.fail(1, "%v", err)
 	}
 	lock := filepath.Join(c.root, ".watch.lock")
 	if !lockWatch(lock) {
@@ -74,15 +109,14 @@ func (c taskCLI) tick(_ []string) int {
 		return c.fail(1, "%v", err)
 	}
 	defer func() { _ = log.Close() }()
-	seconds, _ := strconv.Atoi(envOr("WATCH_TIMEOUT", "60"))
-	w := watcher{c, log, time.Duration(seconds) * time.Second}
+	w := watcher{c, log, watchTimeout()}
 	restore := filepath.Join(c.scripts, "actions-restore.py")
 	if executable(restore) {
 		if _, rc := w.runCheck(exec.Command(restore, "check")); rc != 0 {
 			w.logLine("ACTIONS pane check unavailable")
 		}
 	}
-	common := checks(envOr("WATCH_COMMON_DIR", filepath.Join(c.scripts, "watch.common.d")))
+	common := checks(commonDir)
 	entries, _ := os.ReadDir(c.root)
 	for _, e := range entries {
 		task := e.Name()
